@@ -1,27 +1,15 @@
-﻿using MelonLoader;
+using MelonLoader;
 using UnityEngine;
-using Il2CppInterop;
-using Il2CppInterop.Runtime.Injection; 
-using System.Collections;
-using Il2CppTLD.Gear;
 using Il2Cpp;
-using Il2CppTLD.IntBackedUnit;
-using Il2CppVLB;
-using Il2CppSystem;
-using ModData;
-using Il2CppSWS;
-using Harmony;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Il2CppTLD.Gear;
+using System.Collections.Generic;
+using System.Diagnostics;
 using Action = System.Action;
-using Unity.VisualScripting;
-
 
 namespace TheLongRemaster
 {
-	public class TLRMelon : MelonMod
-	{
-
+    public class TLRMelon : MelonMod
+    {
         private static AssetBundle? assetBundle;
 
         internal static AssetBundle TLRBundle
@@ -29,605 +17,525 @@ namespace TheLongRemaster
             get => assetBundle ?? throw new System.NullReferenceException(nameof(assetBundle));
         }
 
+        // ============================================================================
+        // SWAP ACTION REGISTRY - Dictionary-based lookup replaces 40+ if statements
+        // ============================================================================
+
+        private static readonly Dictionary<string, System.Action<GameObject>> SwapActions = new(System.StringComparer.OrdinalIgnoreCase)
+        {
+            // Metal Frame Beds
+            ["INTERACTIVE_TwinBedB"] = SwapMetalBed,
+
+            // Chairs
+            ["Obj_ChairA_Prefab"] = SwapChairA,
+
+            // Metal Lockers
+            ["MetalLockerC"] = SwapLockerTriple,
+            ["MetalLockerB"] = SwapLockerDouble,
+            ["OBJ_MetalLockerDoorA1_Prefab"] = SwapLockerDoorBreakable,
+            ["OBJ_MetalLockerDoorA_Prefab"] = SwapLockerDoorBreakable,
+            ["CONTAINER_MetalLockerA"] = SwapLockerSingle,
+            ["OBJ_MetalLockerA_Prefab"] = SwapLockerSingleBreakable,
+
+            // Bunk Beds
+            ["INTERACTIVE_BunkBed"] = SwapBunkBed,
+
+            // Filing Cabinets
+            ["CONTAINER_MetalFileCabinetA"] = SwapFilingCabinet,
+            ["OBJ_MetalFileCabinetB_Prefab"] = SwapFilingCabinetBroken,
+            ["OBJ_MetalCabinetA_Prefab"] = SwapFilingCabinetBroken,
+            ["OBJ_MetalFileCabinetDrawerA2_Prefab"] = SwapFilingCabinetDrawer,
+            ["OBJ_MetalFileCabinet_Prefab"] = SwapFilingCabinetFull,
+
+            // Dishes - Cups
+            ["OBJ_CupA_Prefab"] = SwapGlassCup,
+
+            // Dishes - Bowls
+            ["BowlC_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlCTLR"),
+            ["BowlB_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlBTLR"),
+            ["BowlBBroken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlBBrokenTLR"),
+            ["BowlA2Broken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlBBrokenTLR"),
+            ["BowlA_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlATLR"),
+            ["BowlA1_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlATLR"),
+            ["BowlA2_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishBowlBTLR"),
+
+            // Dishes - Plates
+            ["OBJ_DishPlateA_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateATLR"),
+            ["PlateA1_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateATLR"),
+            ["PlateB1_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateB1TLR"),
+            ["PlateB2_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateB2TLR"),
+            ["PlateB3_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateB3TLR"),
+            ["PlateABroken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateABrokenTLR"),
+            ["PlateA1Broken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateABrokenTLR"),
+            ["PlateB1Broken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateB1BrokenTLR"),
+            ["PlateB2Broken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateB2BrokenTLR"),
+            ["PlateB3Broken_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishPlateB3BrokenTLR"),
+
+            // Dishes - Serving
+            ["DishServeB1_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishServeB1TLR"),
+            ["DishServeB2_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishServeB2TLR"),
+            ["DishServeB3_Prefab"] = (obj) => SwapSimpleDish(obj, "SM_DishServeB3TLR"),
+
+            // Pillows
+            ["WhalingShipBedPillow_Prefab"] = SwapPillow,
+            ["OBJ_WhalingShipBedPillow_Prefab"] = SwapPillow,
+
+            // Curtains
+            ["OBJ_CurtainA_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainATLR"),
+            ["OBJ_CurtainB_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainBTLR"),
+            ["OBJ_CurtainC_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainCTLR"),
+            ["OBJ_CurtainD_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainDTLR"),
+            ["OBJ_CurtainE_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainETLR"),
+            ["OBJ_CurtainF_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainFTLR"),
+            ["CurtainA2_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainATLR"),
+            ["CurtainB2_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainBTLR"),
+            ["CurtainC2_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainCTLR"),
+            ["CurtainD2_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainDTLR"),
+            ["CurtainE2_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainETLR"),
+            ["CurtainF2_Prefab"] = (obj) => SwapCurtain(obj, "SM_CurtainFTLR"),
+
+            // Metal Desks
+            ["CONTAINER_MetalDesk"] = SwapMetalDesk,
+            ["CONTAINER_MetalDesk_DamagedA"] = SwapMetalDesk,
+        };
+
+        // ============================================================================
+        // MELON LOADER LIFECYCLE
+        // ============================================================================
 
         public override void OnInitializeMelon()
-		{
+        {
             assetBundle = LoadAssetBundle("TLR.tlrbundle");
             Settings.instance.AddToModSettings("TLR");
+
+            // Register console commands
             uConsole.RegisterCommand("countGameObjects", new Action(Console_countItems));
             uConsole.RegisterCommand("swapObjectsTLR", new Action(ExecuteMeshSwap));
-            if(Settings.instance.DebugObjects)
-            {
-                MelonLogger.Msg("Registered TLR commands.");
-            }
+            uConsole.RegisterCommand("tlrCacheStats", new Action(Utils.LogCacheStats));
+            uConsole.RegisterCommand("tlrClearCache", new Action(Utils.ClearCaches));
 
+            if (Settings.instance.DebugObjects)
+            {
+                MelonLogger.Msg("TLR initialized. Registered commands: countGameObjects, swapObjectsTLR, tlrCacheStats, tlrClearCache");
+            }
         }
 
-
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
-		{
-            bool done = false;
-
+        {
             if (GameManager.IsMainMenuActive())
+                return;
+
+            if (Utils.IsMainScene(sceneName))
             {
-
-            }
-
-
-            if (Utils.IsMainScene(sceneName) && !done)
-			{
                 ExecuteMeshSwap();
-                done = true;
             }
-		}
+        }
+
+        // ============================================================================
+        // ASSET BUNDLE LOADING
+        // ============================================================================
 
         private static AssetBundle LoadAssetBundle(string path)
         {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(path);
-            MemoryStream memoryStream = new MemoryStream((int)stream.Length);
+            using var stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(path);
+            if (stream == null)
+                throw new System.Exception($"Failed to load embedded resource: {path}");
+
+            var memoryStream = new System.IO.MemoryStream((int)stream.Length);
             stream.CopyTo(memoryStream);
 
             return memoryStream.Length != 0
                 ? AssetBundle.LoadFromMemory(memoryStream.ToArray())
-                : throw new System.Exception("No data loaded!");
+                : throw new System.Exception("No data loaded from asset bundle!");
         }
+
+        // ============================================================================
+        // CONSOLE COMMANDS
+        // ============================================================================
 
         public static void Console_countItems()
         {
             GameObject[] SceneObjects = GameManager.FindObjectsOfType<GameObject>();
-            Utils.LogObjCount(SceneObjects);
-            uConsole.Log("Found objects in scene: " + SceneObjects.Length);
+            uConsole.Log($"Found {SceneObjects.Length} objects in scene");
         }
+
+        // ============================================================================
+        // MAIN SWAP EXECUTION - Optimized single-pass with dictionary lookup
+        // ============================================================================
 
         public static void ExecuteMeshSwap()
         {
-            Material? mat;
-            MeshFilter[]? filters;
-            MeshRenderer[]? renderers;
+            var sw = Stopwatch.StartNew();
 
-            GameObject[] SceneObjects = GameManager.FindObjectsOfType<GameObject>();
-            Utils.LogObjCount(SceneObjects);
+            GameObject[] sceneObjects = GameManager.FindObjectsOfType<GameObject>();
+            Utils.LogObjCount(sceneObjects);
 
-            // Metal Frame Bed
+            int swapCount = 0;
 
-            foreach (GameObject obj in SceneObjects)
+            // Single pass through all objects - O(n) instead of O(n * m)
+            foreach (GameObject obj in sceneObjects)
             {
-                if (Utils.CompareName(obj.name, "INTERACTIVE_TwinBedB")) 
-                {
-                    if(obj.GetComponent<MeshFilter>() != null)
-                    {
-                        Utils.LogObjSwap(obj.name);
-                        mat = Utils.MakeTLDMatWithTexture("T_MetalBedFrameTLR_D");
-                        obj.GetComponent<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_MetalBedFrameSingleTLR");
-                        obj.GetComponent<MeshRenderer>().material = mat;
-                        filters = obj.GetComponentsInChildren<MeshFilter>();
-                        foreach (MeshFilter f in filters)
-                        {
-                            if (f.gameObject.name.Contains("OBJ_MetalBedMatressSingle"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalBedFrameMattressSingleTLR");
-                            }
-                        }
-                        renderers = obj.GetComponentsInChildren<MeshRenderer>();
+                if (obj == null) continue;
 
-                        foreach (MeshRenderer r in renderers)
-                        {
-                            if (r.gameObject.name.Contains("OBJ_MetalBedMatressSingle"))
-                            {
-                                r.material = mat;
-                            }
-                        }
-                    }
-                }
+                foreach (string key in Utils.GetLookupKeys(obj.name))
+                {
+                    // Dictionary lookup is O(1) instead of checking 40+ if statements
+                    if (!SwapActions.TryGetValue(key, out var swapAction))
+                        continue;
 
-                //Blue Armchair
+                    // Special case: Skip LOD variants for bunk beds
+                    if (key.Equals("INTERACTIVE_BunkBed", System.StringComparison.OrdinalIgnoreCase) && obj.name.Contains("LOD"))
+                        break;
 
-                if (Utils.CompareName(obj.name, "Obj_ChairA_Prefab")) 
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_ChairATLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach(MeshRenderer r in renderers)
+                    try
                     {
-                        if(r.gameObject.name.Contains("ChairA"))
-                        {
-                            r.material = mat;
-                        }
+                        swapAction(obj);
+                        swapCount++;
                     }
-                    foreach(MeshFilter f in filters)
+                    catch (System.Exception ex)
                     {
-                        if(f.gameObject.name.Contains("ChairA"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_ChairATLR");
-                        }
+                        MelonLogger.Error($"Error swapping {obj.name}: {ex.Message}");
                     }
+                    break;
                 }
+            }
 
+            sw.Stop();
+            Utils.LogPerformance($"Mesh swap complete. Swapped {swapCount} objects", sw);
+        }
 
-                if(Utils.CompareName(obj.name,"MetalLockerC")) // Metal Locker Triple
-                {
-                    Utils.LogObjSwap(obj.name);
-                    if(obj.GetComponent<MeshRenderer>() != null) 
-                    {
-                        mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
-                        Material mat2 = Utils.MakeTLDMatWithTexture("T_LockersBTLR_D");
-                        obj.GetComponent<MeshRenderer>().material = mat;
-                        obj.GetComponent<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_LockerTripleTLR");
-                        filters = Utils.GrabObjChildrenFilters(obj);
-                        renderers = Utils.GrabObjChildrenRenderers(obj);
-                        foreach(MeshFilter f in filters)
-                        {
-                            if (f.gameObject.name.Contains("DoorC1"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoorATLR");
-                            }
-                            if (f.gameObject.name.Contains("DoorC2"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoorBTLR");
-                            }
-                            if (f.gameObject.name.Contains("DoorC3"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoorCTLR");
-                            }
-                        }
-                        foreach(MeshRenderer r in renderers)
-                        {
+        // ============================================================================
+        // SWAP HANDLERS - Individual object type handlers
+        // ============================================================================
 
-                            if(r.gameObject.name.Contains("DoorC2"))
-                            {
-                                r.material = mat2;
-                            }
-                            else
-                            {
-                                r.material = mat;
-                            }
-                        }
-                    }
-                }
-                if (Utils.CompareName(obj.name, "MetalLockerB")) // Metal Locker Double
-                {
-                    Utils.LogObjSwap(obj.name);
-                    if (obj.transform.childCount > 0)
-                    {
-                        mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
-                        Material mat2 = Utils.MakeTLDMatWithTexture("T_LockersBTLR_D");
-                        filters = Utils.GrabObjChildrenFilters(obj);
-                        renderers = Utils.GrabObjChildrenRenderers(obj);
-                        foreach(MeshFilter f in filters)
-                        {
-                            if(f.gameObject.name.Contains("MetalLockerB"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoubleTLR");
-                            }
-                            if(f.gameObject.name.Contains("DoorB1"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoorATLR");
-                            }
-                            if(f.gameObject.name.Contains("DoorB2"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoorCTLR");
-                            }
-                        }
-                        foreach(MeshRenderer r in renderers)
-                        {
-                            if(r.gameObject.name.Contains("DoorB2"))
-                            {
-                                r.material = mat2;
-                            }
-                            else
-                            {
-                                r.material = mat;
-                            }
-                        }
+        private static void SwapMetalBed(GameObject obj)
+        {
+            var filter = obj.GetComponent<MeshFilter>();
+            if (filter == null) return;
 
+            Utils.LogObjSwap(obj.name);
 
-                    }
-                }
-                if(Utils.CompareName(obj.name,"OBJ_MetalLockerDoorA1_Prefab") || Utils.CompareName(obj.name,"OBJ_MetalLockerDoorA_Prefab")) // Metal Locker Door (breakable)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_LockersBTLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach (MeshFilter f in filters)
-                    {
-                        f.mesh = Utils.LoadTLRMesh("SM_LockerDoorATLR");
-                    }
-                    foreach (MeshRenderer r in renderers)
-                    {
-                        r.material = mat;
-                    }
-                }
-                if(Utils.CompareName(obj.name,"CONTAINER_MetalLockerA")) // Metal Locker Single
-                {
-                    if(obj.transform.childCount > 1)
-                    {
-                        Utils.LogObjSwap(obj.name);
-                        mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
-                        filters = Utils.GrabObjChildrenFilters(obj);
-                        renderers = Utils.GrabObjChildrenRenderers(obj);
-                        foreach(MeshFilter f in filters) 
-                        {
-                            if(f.gameObject.name.Contains("Door"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerDoorCTLR");
-                            }
-                            if(f.gameObject.name.Contains("MetalLockerA"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_LockerSingleTLR");
-                            }
-                        }
-                        foreach(MeshRenderer r in renderers)
-                        {
-                                r.material = mat;
-                        }
-                    }
-                }
-                if (Utils.CompareName(obj.name, "OBJ_MetalLockerA_Prefab"))  // Metal Locker (breakable)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach (MeshFilter f in filters)
-                    {
-                        f.mesh = Utils.LoadTLRMesh("SM_LockerSingleTLR");
-                    }
-                    foreach (MeshRenderer r in renderers)
-                    {
-                        r.material = mat;
-                    }
-                }
-                if (Utils.CompareName(obj.name,"INTERACTIVE_BunkBed") && !obj.name.Contains("LOD")) // Bunk Bed Wooden
-                {
-                    mat = Utils.MakeTLDMatWithTexture("T_BunkBedTLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach (MeshFilter f in filters)
-                    {
-                        if(f.gameObject.name.Contains("BedFrame"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_BunkBed_MattressTLR");
-                        }
-                        if(f.gameObject.name.Contains("BedBedding"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_BunkBed_BeddingTLR");
-                        }
-                        if(f.gameObject.name.Contains("INTERACTIVE_BunkBed_LOD0"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_BunkBed_FrameTLR");
-                        }
-                    }
-                    foreach (MeshRenderer r in renderers)
-                    {
-                        r.material = mat;
-                    }
-                }
-                if(Utils.CompareName(obj.name,"CONTAINER_MetalFileCabinetA")) //Filing Cabinet
-                {
-                    if (obj.transform.childCount > 1)
-                    {
-                        Utils.LogObjSwap(obj.name);
-                        mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
-                        filters = Utils.GrabObjChildrenFilters(obj);
-                        renderers = Utils.GrabObjChildrenRenderers(obj);
-                        foreach (MeshFilter f in filters)
-                        {
-                            if (f.gameObject.name.Contains("DrawerA1"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerATLR");
-                            }
-                            if (f.gameObject.name.Contains("DrawerA2"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerBTLR");
-                            }
-                            if (f.gameObject.name.Contains("DrawerA3"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerCTLR");
-                            }
-                            if (f.gameObject.name.Contains("DrawerA4")) 
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerDTLR");
-                            }
-                            if(f.gameObject.name.Contains("FileCabinetA"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_FileCabinetTLR");
-                            }
-                        }
-                        foreach (MeshRenderer r in renderers)
-                        {
-                            r.material = mat;
-                        }
-                    }
-                }
-                if (Utils.CompareName(obj.name, "OBJ_MetalFileCabinetB_Prefab") || Utils.CompareName(obj.name, "OBJ_MetalCabinetA_Prefab")) //Broken cabinets
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach(MeshFilter f in filters)
-                    {
-                        f.mesh = Utils.LoadTLRMesh("SM_FileCabinetTLR");
-                    }
-                    foreach(MeshRenderer r in renderers)
-                    {
-                        r.material = mat;
-                    }
-                }
-                if (Utils.CompareName(obj.name, "OBJ_MetalFileCabinetDrawerA2_Prefab")) //Broken cabinet drawers
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach (MeshFilter f in filters)
-                    {
-                        f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerATLR");
-                    }
-                    foreach (MeshRenderer r in renderers)
-                    {
-                        r.material = mat;
-                    }
-                }
-                if(Utils.CompareName(obj.name,"OBJ_MetalFileCabinet_Prefab")) // Broken cabinet (full)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
-                    filters = Utils.GrabObjChildrenFilters(obj);
-                    renderers = Utils.GrabObjChildrenRenderers(obj);
-                    foreach (MeshFilter f in filters)
-                    {
-                        if(f.gameObject.name.Contains("MetalFileCabinetDrawerA1"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerATLR");
-                        }
-                        if (f.gameObject.name.Contains("MetalFileCabinetDrawerA2"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerBTLR");
-                        }
-                        if (f.gameObject.name.Contains("MetalFileCabinetDrawerA3"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerCTLR");
-                        }
-                        if (f.gameObject.name.Contains("MetalFileCabinetDrawerA4"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerDTLR");
-                        }
-                        if(f.gameObject.name.Contains("MetalFileCabinet_LOD0"))
-                        {
-                            f.mesh = Utils.LoadTLRMesh("SM_FileCabinetTLR");
-                        }
-                    }
-                    foreach(MeshRenderer r in renderers)
-                    {
-                        r.material = mat;
-                    }
-                }
+            var mat = Utils.MakeTLDMatWithTexture("T_MetalBedFrameTLR_D");
+            var renderer = obj.GetComponent<MeshRenderer>();
 
-                //Dishes
+            filter.mesh = Utils.LoadTLRMesh("SM_MetalBedFrameSingleTLR");
+            if (renderer != null) renderer.material = mat;
 
-                if(Utils.CompareName(obj.name,"OBJ_CupA_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
+            // Swap child mattress
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("OBJ_MetalBedMatressSingle"))
                 {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDGLassMatWithTexture("T_CupA_GlassTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_GlassATLR");
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalBedFrameMattressSingleTLR");
                 }
-                if(Utils.CompareName(obj.name,"BowlC_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
+            }
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (r.gameObject.name.Contains("OBJ_MetalBedMatressSingle"))
                 {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishBowlCTLR");
+                    r.material = mat;
                 }
-                if(Utils.CompareName(obj.name, "BowlB_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishBowlBTLR");
-                }
-                if (Utils.CompareName(obj.name, "BowlBBroken_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishBowlBBrokenTLR");
-                }
-                if (Utils.CompareName(obj.name, "BowlA_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null || Utils.CompareName(obj.name,"BowlA1_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishBowlATLR");
-                }
-                if(Utils.CompareName(obj.name,"BowlA2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishBowlBTLR");
-                }
-                if(Utils.CompareName(obj.name,"OBJ_DishPlateA_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null || Utils.CompareName(obj.name,"PlateA1_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateATLR");
-                }
-                if(Utils.CompareName(obj.name,"PlateB1_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateB1TLR");
-                }
-                if (Utils.CompareName(obj.name, "PlateB2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateB2TLR");
-                }
-                if (Utils.CompareName(obj.name, "PlateB3_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateB3TLR");
-                }
-                if (Utils.CompareName(obj.name,"PlateABroken_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null || Utils.CompareName(obj.name, "PlateA1Broken_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateABrokenTLR");
-                }
-                if(Utils.CompareName(obj.name, "PlateB1Broken_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateB1BrokenTLR");
-                }
-                if(Utils.CompareName(obj.name, "PlateB2Broken_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateB2BrokenTLR");
-                }
-                if (Utils.CompareName(obj.name, "PlateB3Broken_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishPlateB3BrokenTLR");
-                }
-                if(Utils.CompareName(obj.name,"DishServeB1_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishServeB1TLR");
-                }
-                if (Utils.CompareName(obj.name, "DishServeB2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishServeB2TLR");
-                }
-                if (Utils.CompareName(obj.name, "DishServeB3_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_DishServeB3TLR");
-
-                }
-
-                // Pilow 1
-
-                if (Utils.CompareName(obj.name,"WhalingShipBedPillow_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null) 
-                {
-                        Utils.LogObjSwap(obj.name);
-                        mat = Utils.MakeTLDMatWithTexture("T_PillowCaseTLR_D");
-                        obj.GetComponent<MeshRenderer>().material = mat;
-                        obj.GetComponent<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_PillowTLROffset");
-                }
-
-                // Curtains 1
-
-                if (Utils.CompareName(obj.name, "CurtainA2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_CurtainATLR");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                }
-                if (Utils.CompareName(obj.name,"CurtainB2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_CurtainBTLR");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                }
-                if (Utils.CompareName(obj.name, "CurtainC2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_CurtainCTLR");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                }
-                if (Utils.CompareName(obj.name, "CurtainD2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_CurtainDTLR");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                }
-                if (Utils.CompareName(obj.name, "CurtainE2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
-                        obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_CurtainETLR");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                }
-                if (Utils.CompareName(obj.name, "CurtainF2_Prefab") && obj.GetComponentInChildren<MeshFilter>() != null)
-                {
-                    Utils.LogObjSwap(obj.name);
-                    mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
-
-                      obj.GetComponentInChildren<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_CurtainFTLR");
-                        obj.GetComponentInChildren<MeshRenderer>().material = mat;
-                    
-                }
-                // Metal Desk
-                if(Utils.CompareName(obj.name, "CONTAINER_MetalDesk"))
-                {
-                    if(obj.transform.GetChild(0).name.Contains("CONTAINER_MetalDesk")) // Find child object with same name as parent
-                    {
-                        Utils.LogObjSwap(obj.name);
-                        mat = Utils.MakeTLDMatWithTexture("T_MetalDeskTLR_D");
-                        filters = Utils.GrabObjChildrenFilters(obj);
-                        renderers = Utils.GrabObjChildrenRenderers(obj);
-                        foreach(MeshFilter f in filters)
-                        {
-                            if(f.gameObject.name.Contains("CONTAINER_MetalDesk"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDeskTLR");
-                            }
-                            if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer1"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer1TLR");
-                            }
-                            if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer2"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer2TLR");
-                            }
-                            if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer3"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer3TLR");
-                            }
-                            if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer4"))
-                            {
-                                f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer4TLR");
-                            }
-                        }
-                        foreach(MeshRenderer r in renderers)
-                        {
-                            r.material = mat;
-                        }
-                    }
-                }
-
-
-
             }
         }
 
+        private static void SwapChairA(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_ChairATLR_D");
+            var mesh = Utils.LoadTLRMesh("SM_ChairATLR");
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (r.gameObject.name.Contains("ChairA"))
+                    r.material = mat;
+            }
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("ChairA"))
+                    f.mesh = mesh;
+            }
+        }
+
+        private static void SwapLockerTriple(GameObject obj)
+        {
+            var renderer = obj.GetComponent<MeshRenderer>();
+            if (renderer == null) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
+            var mat2 = Utils.MakeTLDMatWithTexture("T_LockersBTLR_D");
+
+            renderer.material = mat;
+            obj.GetComponent<MeshFilter>().mesh = Utils.LoadTLRMesh("SM_LockerTripleTLR");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("DoorC1"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoorATLR");
+                else if (f.gameObject.name.Contains("DoorC2"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoorBTLR");
+                else if (f.gameObject.name.Contains("DoorC3"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoorCTLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+            {
+                r.material = r.gameObject.name.Contains("DoorC2") ? mat2 : mat;
+            }
+        }
+
+        private static void SwapLockerDouble(GameObject obj)
+        {
+            if (obj.transform.childCount == 0) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
+            var mat2 = Utils.MakeTLDMatWithTexture("T_LockersBTLR_D");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("MetalLockerB"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoubleTLR");
+                else if (f.gameObject.name.Contains("DoorB1"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoorATLR");
+                else if (f.gameObject.name.Contains("DoorB2"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoorCTLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+            {
+                r.material = r.gameObject.name.Contains("DoorB2") ? mat2 : mat;
+            }
+        }
+
+        private static void SwapLockerDoorBreakable(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_LockersBTLR_D");
+            var mesh = Utils.LoadTLRMesh("SM_LockerDoorATLR");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+                f.mesh = mesh;
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapLockerSingle(GameObject obj)
+        {
+            if (obj.transform.childCount <= 1) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("Door"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerDoorCTLR");
+                else if (f.gameObject.name.Contains("MetalLockerA"))
+                    f.mesh = Utils.LoadTLRMesh("SM_LockerSingleTLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapLockerSingleBreakable(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_LockersTLR_D");
+            var mesh = Utils.LoadTLRMesh("SM_LockerSingleTLR");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+                f.mesh = mesh;
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapBunkBed(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_BunkBedTLR_D");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("BedFrame"))
+                    f.mesh = Utils.LoadTLRMesh("SM_BunkBed_MattressTLR");
+                else if (f.gameObject.name.Contains("BedBedding"))
+                    f.mesh = Utils.LoadTLRMesh("SM_BunkBed_BeddingTLR");
+                else if (f.gameObject.name.Contains("INTERACTIVE_BunkBed_LOD0"))
+                    f.mesh = Utils.LoadTLRMesh("SM_BunkBed_FrameTLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapFilingCabinet(GameObject obj)
+        {
+            if (obj.transform.childCount <= 1) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("DrawerA1"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerATLR");
+                else if (f.gameObject.name.Contains("DrawerA2"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerBTLR");
+                else if (f.gameObject.name.Contains("DrawerA3"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerCTLR");
+                else if (f.gameObject.name.Contains("DrawerA4"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerDTLR");
+                else if (f.gameObject.name.Contains("FileCabinetA"))
+                    f.mesh = Utils.LoadTLRMesh("SM_FileCabinetTLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapFilingCabinetBroken(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
+            var mesh = Utils.LoadTLRMesh("SM_FileCabinetTLR");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+                f.mesh = mesh;
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapFilingCabinetDrawer(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
+            var mesh = Utils.LoadTLRMesh("SM_MetalDrawerATLR");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+                f.mesh = mesh;
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapFilingCabinetFull(GameObject obj)
+        {
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_FileCabinetATLR_D");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("MetalFileCabinetDrawerA1"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerATLR");
+                else if (f.gameObject.name.Contains("MetalFileCabinetDrawerA2"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerBTLR");
+                else if (f.gameObject.name.Contains("MetalFileCabinetDrawerA3"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerCTLR");
+                else if (f.gameObject.name.Contains("MetalFileCabinetDrawerA4"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDrawerDTLR");
+                else if (f.gameObject.name.Contains("MetalFileCabinet_LOD0"))
+                    f.mesh = Utils.LoadTLRMesh("SM_FileCabinetTLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
+
+        private static void SwapGlassCup(GameObject obj)
+        {
+            var filter = obj.GetComponentInChildren<MeshFilter>();
+            if (filter == null) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDGlassMatWithTexture("T_CupA_GlassTLR_D");
+            var renderer = obj.GetComponentInChildren<MeshRenderer>();
+
+            if (renderer != null) renderer.material = mat;
+            filter.mesh = Utils.LoadTLRMesh("SM_GlassATLR");
+        }
+
+        private static void SwapSimpleDish(GameObject obj, string meshName)
+        {
+            var filter = obj.GetComponentInChildren<MeshFilter>();
+            if (filter == null) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_DishesTLR_D");
+            var renderer = obj.GetComponentInChildren<MeshRenderer>();
+
+            if (renderer != null) renderer.material = mat;
+            filter.mesh = Utils.LoadTLRMesh(meshName);
+        }
+
+        private static void SwapPillow(GameObject obj)
+        {
+            var filter = obj.GetComponent<MeshFilter>();
+            if (filter == null) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_PillowCaseTLR_D");
+            var renderer = obj.GetComponent<MeshRenderer>();
+
+            if (renderer != null) renderer.material = mat;
+            filter.mesh = Utils.LoadTLRMesh("SM_PillowTLROffset");
+        }
+
+        private static void SwapCurtain(GameObject obj, string meshName)
+        {
+            var filter = obj.GetComponentInChildren<MeshFilter>();
+            if (filter == null) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_CurtainsATLR_D");
+
+            filter.mesh = Utils.LoadTLRMesh(meshName);
+            var renderer = obj.GetComponentInChildren<MeshRenderer>();
+            if (renderer != null) renderer.material = mat;
+        }
+
+        private static void SwapMetalDesk(GameObject obj)
+        {
+            if (obj.transform.childCount == 0) return;
+
+            var firstChild = obj.transform.GetChild(0);
+            if (!firstChild.name.Contains("CONTAINER_MetalDesk")) return;
+
+            Utils.LogObjSwap(obj.name);
+
+            var mat = Utils.MakeTLDMatWithTexture("T_MetalDeskTLR_D");
+
+            foreach (var f in obj.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.gameObject.name.Contains("CONTAINER_MetalDesk"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDeskTLR");
+                else if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer1"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer1TLR");
+                else if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer2"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer2TLR");
+                else if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer3"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer3TLR");
+                else if (f.gameObject.name.Contains("OBJ_MetalDeskDrawer4"))
+                    f.mesh = Utils.LoadTLRMesh("SM_MetalDeskDrawer4TLR");
+            }
+
+            foreach (var r in obj.GetComponentsInChildren<MeshRenderer>())
+                r.material = mat;
+        }
     }
 }
