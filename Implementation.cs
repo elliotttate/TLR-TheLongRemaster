@@ -105,7 +105,16 @@ namespace TheLongRemaster
 
         public override void OnInitializeMelon()
         {
-            assetBundle = LoadAssetBundle("TLR.tlrbundle");
+            try
+            {
+                assetBundle = LoadAssetBundle("TLR.tlrbundle");
+            }
+            catch (System.Exception ex)
+            {
+                MelonLogger.Error($"[TLR] Failed to load asset bundle: {ex.Message}");
+                throw;
+            }
+
             Settings.instance.AddToModSettings("TLR");
 
             // Register console commands
@@ -114,10 +123,7 @@ namespace TheLongRemaster
             uConsole.RegisterCommand("tlrCacheStats", new Action(Utils.LogCacheStats));
             uConsole.RegisterCommand("tlrClearCache", new Action(Utils.ClearCaches));
 
-            if (Settings.instance.DebugObjects)
-            {
-                MelonLogger.Msg("TLR initialized. Registered commands: countGameObjects, swapObjectsTLR, tlrCacheStats, tlrClearCache");
-            }
+            MelonLogger.Msg("[TLR] Initialized successfully");
         }
 
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
@@ -141,12 +147,24 @@ namespace TheLongRemaster
             if (stream == null)
                 throw new System.Exception($"Failed to load embedded resource: {path}");
 
-            var memoryStream = new System.IO.MemoryStream((int)stream.Length);
-            stream.CopyTo(memoryStream);
+            // Write to temp file to avoid IL2CPP GC issues with LoadFromMemory
+            string tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TLR_bundle.tmp");
+            MelonLogger.Msg($"[TLR] Extracting asset bundle to: {tempPath}");
 
-            return memoryStream.Length != 0
-                ? AssetBundle.LoadFromMemory(memoryStream.ToArray())
-                : throw new System.Exception("No data loaded from asset bundle!");
+            using (var fileStream = System.IO.File.Create(tempPath))
+            {
+                stream.CopyTo(fileStream);
+            }
+
+            var fileInfo = new System.IO.FileInfo(tempPath);
+            MelonLogger.Msg($"[TLR] Loading asset bundle ({fileInfo.Length} bytes)...");
+
+            var bundle = AssetBundle.LoadFromFile(tempPath);
+            if (bundle == null)
+                throw new System.Exception($"AssetBundle.LoadFromFile returned null for: {tempPath}");
+
+            MelonLogger.Msg($"[TLR] Asset bundle loaded successfully");
+            return bundle;
         }
 
         // ============================================================================
